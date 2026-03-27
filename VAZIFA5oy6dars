@@ -1,0 +1,299 @@
+==================================================================CRUD.PY================================================================
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from fastapi import HTTPException
+
+from schemas import (CategoryCreate, CategoryResponse, BookCreate, BookResponse)
+from models import Category, Book
+
+
+async def create_category(category: CategoryCreate, db: AsyncSession) -> CategoryResponse:
+    db_category = Category(**category.model_dump())
+    db.add(db_category)
+    await db.commit()
+    await db.refresh(db_category)
+    return CategoryResponse.model_validate(db_category)
+
+
+async def read_categories(db: AsyncSession) -> list[CategoryResponse]:
+    results = await db.execute(select(Category))
+    return [CategoryResponse.model_validate(category) for category in results.scalars().all()]
+
+
+async def read_category(category_id: int, db: AsyncSession) -> CategoryResponse:
+    category = await db.get(Category, category_id)
+    if not category:
+        raise HTTPException(status_code=404, detail="Category Not Found")
+
+    return CategoryResponse.model_validate(category)
+
+
+async def update_category(category_id: int, category: CategoryCreate, db: AsyncSession) -> CategoryResponse:
+    db_category = await db.get(Category, category_id)
+    if not db_category:
+        raise HTTPException(status_code=404, detail="Category Not Found")
+
+    for attr, value in category.__dict__.items():
+        setattr(db_category, attr, value)
+
+    await db.commit()
+    await db.refresh(db_category)
+    return CategoryResponse.model_validate(db_category)
+
+
+async def delete_category(category_id: int, db: AsyncSession) -> dict:
+    category = await db.get(Category, category_id)
+    if not category:
+        raise HTTPException(status_code=404, detail="Category Not Found")
+
+    await db.delete(category)
+    await db.commit()
+
+    async def create_book(new: BookCreate, db: AsyncSession,
+                         immage: UploadFile = None, video: UploadFile = None) -> BookResponse:
+        if immage:
+            immage_extension = immage.filename.split('.')[-1]
+            if immage_extension.lower() not in ['jpg',
+                                                'jpeg',
+                                                'png',
+                                                'bmp']:
+                raise HTTPException(status_code=400, detail="rasm kiritng iltimos")
+
+        if video:
+            video_extension = video.filename.split('.')[-1]
+            if video_extension not in ['mp4',
+                                       'avi',
+                                       'mov']:
+                raise HTTPException(status_code=400, detail="video kiriting iltimos")
+
+        db_book = Book(**book.model_dump())
+        db.add(db_new)
+        await db.commit()
+        await db.refresh(db_book)
+
+        if immage:
+            immage_path = Path(MD_DR) / f'new_{db_book.id}_immage.{immage_extension}'
+            with immage_path.open(mode="wb") as buffer:
+                shutil.copyfileobj(immage.file, buffer)
+
+            db_book.immage = str(immage_path)
+
+        if video:
+            video_path = Path(MD_DR) / f'new_{db_book.id}_video.{video_extension}'
+            with video_path.open(mode="wb") as buffer:
+                shutil.copyfileobj(video.file, buffer)
+
+            db_book.video = str(video_path)
+
+        await db.commit()
+        await db.refresh(db_new)
+        return BookResponse.model_validate(db_book)
+
+    async def read_book(db: AsyncSession) -> list[BookResponse]:
+        results = await db.execute(select(Book))
+        return [BookResponse.model_validate(book) for book in results.scalars().all()]
+
+    async def read_book(new_id: int, db: AsyncSession) -> BookResponse:
+        book = await db.get(Book, new_id)
+        if not new:
+            raise HTTPException(status_code=404, detail="xatolik")
+
+        return BookResponse.model_validate(book)
+
+    async def update_new(book_id: int, new: BookCreate, db: AsyncSession) -> BookResponse:
+        db_book = await db.get(Book, book_id)
+        if not db_book:
+            raise HTTPException(status_code=404, detail="News Not Found")
+
+        for attr, value in book.__dict__.items():
+            setattr(db_book, attr, value)
+
+        await db.commit()
+        await db.refresh(db_new)
+        return BookResponse.model_validate(db_book)
+
+    async def delete_new(book_id: int, db: AsyncSession) -> dict:
+        new = await db.get(Book, book_id)
+        if not book:
+            raise HTTPException(status_code=404, detail="News Not Found")
+
+        await db.delete(book)
+        await db.commit()
+
+        return {'message': "News Deleted Successfull"}
+
+
+==================================================================MAIN.PY========================================================
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Depends, UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
+import uvicorn
+
+from schemas import (
+    CategoryCreate, CategoryResponse,
+    BookCreate, BookResponse
+)
+from database import get_db, engine, Base
+import crud
+
+
+async def init_db():
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.post('/category/', response_model=CategoryResponse)
+async def create_category_endpoint(category: CategoryCreate, db: AsyncSession = Depends(get_db)):
+    return await crud.create_category(category, db)
+
+
+@app.get('/category/', response_model=list[CategoryResponse])
+async def read_categories_endpoint(db: AsyncSession = Depends(get_db)):
+    return await crud.read_categories(db)
+
+
+@app.get('/category/{category_id}/', response_model=CategoryResponse)
+async def read_category_endpoint(category_id: int, db: AsyncSession = Depends(get_db)):
+    return await crud.read_category(category_id, db)
+
+
+@app.put('/category/{category_id}/', response_model=CategoryResponse)
+async def update_category_endpoint(category_id: int, category: CategoryCreate, db: AsyncSession = Depends(get_db)):
+    return await crud.update_category(category_id, category, db)
+
+
+@app.delete('/category/{category_id}/', response_model=dict)
+async def delete_category_endpoint(category_id: int, db: AsyncSession = Depends(get_db)):
+    return await crud.delete_category(category_id, db)
+
+
+@app.post('/booj/', response_model=BookResponse)
+async def create_book_endpoint(name: str,
+                              price: str,
+                              author: str,
+                              category_id: int,
+                              immage: UploadFile = None,
+                              video: UploadFile = None,
+                              db: AsyncSession = Depends(get_db)
+                              ):
+    new = BookCreate(name=name, price=price, author=author, category_id=category_id)
+    return await crud.create_book(new, db, immage, video)
+
+
+
+@app.get('/book/', response_model=list[BookResponse])
+async def read_books_endpoint(db: AsyncSession = Depends(get_db)):
+    return await crud.read_book(db)
+
+
+@app.get('/book/{book_id}/', response_model=BookResponse)
+async def read_book_by_id_endpoint(book_id: int, db: AsyncSession = Depends(get_db)):
+    return await crud.read_book(book_id, db)
+
+
+@app.put('/book/{book_id}/', response_model=BookResponse)
+async def update_book_endpoint(book_id: int, book: BookCreate, db: AsyncSession = Depends(get_db)):
+    return await crud.update_book(book_id, book, db)
+
+
+@app.delete('/book/{book_id}/', response_model=dict)
+async def delete_book_endpoint(book_id: int, db: AsyncSession = Depends(get_db)):
+    return await crud.delete_book(book_id, db)
+
+
+if __name__ == '__main__':
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+
+=============================================================SXEMA.PY===============================================
+from pydantic import BaseModel
+from typing import Optional
+
+
+class CategoryCreate(BaseModel):
+    name: str
+
+
+class CategoryResponse(BaseModel):
+    id: int
+    name: str
+
+    class Config:
+        from_attributes = True
+
+
+class BookCreate(BaseModel):
+    name: str
+    price: int
+    author: str
+    image: Optional[str] = None
+    video: Optional[str] = None
+    category_id: int
+
+
+
+class BookResponse(BaseModel):
+    id: int
+    name: str
+    price: int
+    author: str
+    category_id: int
+
+    class Config:
+        from_attributes = True
+=============================================================MODEL.PY============================================
+from sqlalchemy import String, ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from typing import Optional
+
+from database import Base
+
+
+class Category(Base):
+    __tablename__ = 'categories'
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(150), unique=True)
+    books: Mapped[list["Book"]] = relationship("Book", back_populates="category")
+
+class Book(Base):
+    __tablename__ = 'books'
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    price: Mapped[int]
+    author: Mapped[str] = mapped_column(String(250))
+    immage: Mapped[Optional[str]] = mapped_column(nullable=True)
+    video: Mapped[Optional[str]] = mapped_column(nullable=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey('categories.id'))
+    category: Mapped["Category"] = relationship("Category", back_populates="books")
+
+===========================================DATABASE=========================================
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+import os
+
+URL = "sqlite+aiosqlite:///./main.db"
+engine = create_async_engine(URL)
+LocalSession = async_sessionmaker(engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+async def get_db():
+    async with LocalSession() as session:
+        yield session
+
+MD_DR = 'IMG_VD'
+os.makedirs(MD_DR, exist_ok=True)
